@@ -1,0 +1,17 @@
+# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+
+one:
+  email: MyString
+  category_name: MyString
+  qunatity: 1
+  total_amount: 1
+  payment_status: MyString
+  payment_date_time: 2026-03-18 16:35:03
+
+two:
+  email: MyString
+  category_name: MyString
+  qunatity: 1
+  total_amount: 1
+  payment_status: MyString
+  payment_date_time: 2026-03-18 16:35:03

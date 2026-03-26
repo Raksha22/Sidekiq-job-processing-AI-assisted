@@ -1,0 +1,15 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  username: samurai
+  password: password123
+  host: localhost
+
+development:
+  <<: *default
+  database: coding_test_development
+
+test:
+  <<: *default
+  database: coding_test_test
