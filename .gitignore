@@ -1,0 +1,32 @@
+# Bundler
+/.bundle
+
+# Logs and temp files
+/log/*
+/tmp/*
+!/log/.keep
+!/tmp/.keep
+
+# Runtime files
+/tmp/pids/*
+/tmp/cache/*
+/tmp/sockets/*
+/dump.rdb
+
+# Local storage
+/storage/*
+!/storage/.keep
+
+# Environment and secrets
+/.env
+/.env.*
+/config/master.key
+
+# Editor / OS files
+.DS_Store
+*.swp
+*.swo
+
+# Test and coverage artifacts
+/coverage
+/spec/reports

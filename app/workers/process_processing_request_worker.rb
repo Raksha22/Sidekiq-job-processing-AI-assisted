@@ -1,17 +1,33 @@
-class ProcessProcessingRequestJob < ApplicationJob
-  queue_as :default
+class ProcessProcessingRequestWorker
+  include Sidekiq::Worker
 
-  retry_on DownstreamProcessor::TemporaryFailure, wait: :exponentially_longer, attempts: 4
-  discard_on DownstreamProcessor::PermanentFailure
-  discard_on DownstreamProcessor::DataCorruption
+  sidekiq_options queue: :default, retry: 4
+
+  sidekiq_retry_in do |count, _exception|
+    base = 2**count
+    jitter = rand(0..3)
+    base + jitter
+  end
+
+  sidekiq_retries_exhausted do |job, ex|
+    request_id = job["args"]&.first
+    next unless request_id
+
+    ProcessingRequest.where(id: request_id).update_all(
+      status: ProcessingRequest.statuses[:failed],
+      last_error: "retries exhausted: #{ex.class} #{ex.message}",
+      finished_at: Time.current,
+      updated_at: Time.current
+    )
+  end
 
   def perform(processing_request_id)
     request = ProcessingRequest.find(processing_request_id)
-    return if request.succeeded? || request.failed? || request.cancelled?
+    return if request.succeeded? || request.failed? || request.cancelled? || request.enqueue_failed?
 
     request.with_lock do
       request.reload
-      return if request.succeeded? || request.failed? || request.cancelled?
+      return if request.succeeded? || request.failed? || request.cancelled? || request.enqueue_failed?
 
       if request.cancel_requested_at.present?
         request.update!(
@@ -55,12 +71,16 @@ class ProcessProcessingRequestJob < ApplicationJob
     end
 
     Rails.logger.info(log_event("request.succeeded", request).merge(duration_ms: duration_ms))
+  rescue ActiveRecord::RecordNotFound
+    Rails.logger.warn(
+      event: "request.missing_for_job",
+      processing_request_id: processing_request_id
+    )
   rescue DownstreamProcessor::TemporaryFailure => e
     mark_retryable_error(request_id: processing_request_id, message: e.message)
     raise
   rescue DownstreamProcessor::PermanentFailure, DownstreamProcessor::DataCorruption => e
     mark_non_retryable_error(request_id: processing_request_id, message: e.message)
-    raise
   rescue StandardError => e
     mark_retryable_error(request_id: processing_request_id, message: "unexpected: #{e.class} #{e.message}")
     raise

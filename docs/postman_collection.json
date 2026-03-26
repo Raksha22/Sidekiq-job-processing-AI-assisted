@@ -1,0 +1,268 @@
+{
+  "info": {
+    "name": "AI-Assisted Build API",
+    "_postman_id": "5e2b95a8-1f2e-4d72-b8da-9ce28ce9e4f8",
+    "description": "Postman collection for testing processing request API flows (create, duplicate, conflict, status, cancel).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "idempotency_key",
+      "value": "idem-001"
+    },
+    {
+      "key": "processing_request_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Create request (201)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotency_key}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"request\": {\n    \"client_reference\": \"order-123\",\n    \"amount_cents\": 1500,\n    \"currency\": \"USD\"\n  }\n}"
+        },
+        "url": "{{base_url}}/api/v1/processing_requests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201/202/200', function () {",
+              "  pm.expect([201, 202, 200]).to.include(pm.response.code);",
+              "});",
+              "var json = pm.response.json();",
+              "if (json.id) {",
+              "  pm.collectionVariables.set('processing_request_id', json.id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Duplicate same payload (202 or 200)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotency_key}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"request\": {\n    \"client_reference\": \"order-123\",\n    \"amount_cents\": 1500,\n    \"currency\": \"USD\"\n  }\n}"
+        },
+        "url": "{{base_url}}/api/v1/processing_requests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 202 or 200', function () {",
+              "  pm.expect([202, 200]).to.include(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Duplicate different payload (409)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotency_key}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"request\": {\n    \"client_reference\": \"order-123\",\n    \"amount_cents\": 2500,\n    \"currency\": \"USD\"\n  }\n}"
+        },
+        "url": "{{base_url}}/api/v1/processing_requests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 409', function () {",
+              "  pm.response.to.have.status(409);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get request status (200)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/processing_requests/{{processing_request_id}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('processing_request_id is set', function () {",
+              "  pm.expect(pm.collectionVariables.get('processing_request_id')).to.not.be.empty;",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cancel request (200 or 409)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/api/v1/processing_requests/{{processing_request_id}}/cancel"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 or 409', function () {",
+              "  pm.expect([200, 409]).to.include(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Controlled retry enqueue_failed (202 or 409 or 503)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/api/v1/processing_requests/{{processing_request_id}}/retry_enqueue"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 202 or 409 or 503', function () {",
+              "  pm.expect([202, 409, 503]).to.include(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create while Redis down (503 demo)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "idem-queue-down-demo"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"request\": {\n    \"client_reference\": \"order-queue-down\",\n    \"amount_cents\": 1500,\n    \"currency\": \"USD\"\n  }\n}"
+        },
+        "url": "{{base_url}}/api/v1/processing_requests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 503 when Redis is down', function () {",
+              "  pm.response.to.have.status(503);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create missing idempotency key (400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"request\": {\n    \"client_reference\": \"order-bad-1\",\n    \"amount_cents\": 1500,\n    \"currency\": \"USD\"\n  }\n}"
+        },
+        "url": "{{base_url}}/api/v1/processing_requests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 400', function () {",
+              "  pm.response.to.have.status(400);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

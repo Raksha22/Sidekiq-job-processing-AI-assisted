@@ -3,6 +3,12 @@ require "digest"
 module Api
   module V1
     class ProcessingRequestsController < ApplicationController
+      QUEUE_CONNECTION_ERRORS = [
+        RedisClient::CannotConnectError,
+        Errno::ECONNREFUSED,
+        SocketError
+      ].freeze
+
       rescue_from ActionController::ParameterMissing, with: :render_bad_request
       rescue_from ActiveRecord::RecordInvalid, with: :render_unprocessable
 
@@ -19,21 +25,80 @@ module Api
           return render_existing(processing_request)
         end
 
-        processing_request = ProcessingRequest.create!(
-          idempotency_key: key,
-          payload_checksum: checksum,
-          client_reference: attrs[:client_reference],
-          amount_cents: attrs[:amount_cents],
-          currency: attrs[:currency].upcase,
-          status: :queued
-        )
-        ProcessProcessingRequestJob.perform_later(processing_request.id)
+        processing_request = nil
+        ProcessingRequest.transaction do
+          processing_request = ProcessingRequest.create!(
+            idempotency_key: key,
+            payload_checksum: checksum,
+            client_reference: attrs[:client_reference],
+            amount_cents: attrs[:amount_cents],
+            currency: attrs[:currency].upcase,
+            status: :queued
+          )
+
+          ProcessProcessingRequestWorker.perform_async(processing_request.id)
+        end
 
         render json: serialized_request(processing_request), status: :created
       rescue ActiveRecord::RecordNotUnique
         retry_lookup_after_race(key, checksum)
+      rescue *QUEUE_CONNECTION_ERRORS => e
+        # If enqueue outcome is uncertain due to connectivity blip, mark as enqueue_failed.
+        # Client can use controlled retry endpoint.
+        ProcessingRequest.where(
+          idempotency_key: key,
+          payload_checksum: checksum,
+          status: ProcessingRequest.statuses[:queued],
+          attempt_count: 0,
+          started_at: nil,
+          downstream_reference: nil
+        ).update_all(
+          status: ProcessingRequest.statuses[:enqueue_failed],
+          last_error: "queue unavailable before enqueue",
+          finished_at: Time.current,
+          updated_at: Time.current
+        )
+
+        Rails.logger.error(event: "request.queue_unavailable", message: e.message, idempotency_key: key)
+        render json: { error: "queue unavailable, please retry" }, status: :service_unavailable
       rescue StandardError => e
         Rails.logger.error(event: "request.create.error", message: e.message, idempotency_key: key)
+        render json: { error: "internal error" }, status: :internal_server_error
+      end
+
+      def retry_enqueue
+        request_record = ProcessingRequest.find(params[:id])
+
+        request_record.with_lock do
+          request_record.reload
+          unless request_record.enqueue_failed?
+            render json: { error: "request is not eligible for controlled retry", status: request_record.status }, status: :conflict
+            return
+          end
+
+          request_record.update!(
+            status: :queued,
+            last_error: nil,
+            finished_at: nil,
+            cancel_requested_at: nil
+          )
+          ProcessProcessingRequestWorker.perform_async(request_record.id)
+        end
+
+        render json: serialized_request(request_record.reload), status: :accepted
+      rescue *QUEUE_CONNECTION_ERRORS => e
+        ProcessingRequest.where(id: params[:id]).update_all(
+          status: ProcessingRequest.statuses[:enqueue_failed],
+          last_error: "queue unavailable during controlled retry",
+          finished_at: Time.current,
+          updated_at: Time.current
+        )
+        Rails.logger.error(event: "request.retry_enqueue.queue_unavailable", message: e.message, processing_request_id: params[:id])
+        render json: { error: "queue unavailable, please retry" }, status: :service_unavailable
+      rescue ActiveRecord::RecordNotFound
+        render json: { error: "not found" }, status: :bad_request
+      rescue StandardError => e
+        Rails.logger.error(event: "request.retry_enqueue.error", message: e.message, processing_request_id: params[:id])
         render json: { error: "internal error" }, status: :internal_server_error
       end
 

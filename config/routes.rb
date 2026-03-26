@@ -1,3 +1,5 @@
+require "sidekiq/web"
+
 Rails.application.routes.draw do
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
@@ -13,8 +15,11 @@ Rails.application.routes.draw do
       resources :processing_requests, only: %i[create show] do
         member do
           post :cancel
+          post :retry_enqueue
         end
       end
     end
   end
+
+  mount Sidekiq::Web => "/sidekiq"
 end

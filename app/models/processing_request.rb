@@ -4,7 +4,8 @@ class ProcessingRequest < ApplicationRecord
     processing: 1,
     succeeded: 2,
     failed: 3,
-    cancelled: 4
+    cancelled: 4,
+    enqueue_failed: 5
   }
 
   validates :idempotency_key, presence: true, uniqueness: true
