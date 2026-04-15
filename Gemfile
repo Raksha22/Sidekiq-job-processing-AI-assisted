@@ -42,7 +42,7 @@ group :development, :test do
   gem "rubocop-rails-omakase", require: false
 
   gem 'byebug', platforms: %i[ mri mingw x64_mingw ]
-  gem "minitest", "~> 5.25"
+  gem "minitest", "~> 6.0"
   gem 'awesome_print'
 end
 
